@@ -9,16 +9,30 @@ Get the privacy tracking system running in 5 minutes.
 
 ## Installation (2 minutes)
 
+### Step 1: Set up virtual environment (Mac/Linux)
+
 ```bash
 # Clone the repo
 git clone https://github.com/yourusername/privacy-tracker.git
 cd privacy-tracker
 
-# Install dependencies
+# Create a virtual environment
+python3 -m venv venv
+
+# Activate the virtual environment
+source venv/bin/activate
+
+# You should see (venv) in your terminal prompt now
+```
+
+### Step 2: Install dependencies
+
+```bash
+# Install dependencies (inside the activated venv)
 pip install -r requirements.txt
 
 # Verify installation
-python3 test_system.py
+python test_system.py
 ```
 
 You should see:
@@ -45,17 +59,32 @@ yt-dlp -f "best[height<=720]" -o "data/sample.mp4" \
 ```
 
 Option 3 - Use webcam (live):
-```python
-# Modify src/main.py line ~225
-# Change: cap = cv2.VideoCapture(input_path)
-# To:     cap = cv2.VideoCapture(0)  # 0 = default webcam
+```bash
+# No file needed - just use the --webcam flag
+# See "Run the System" section below
 ```
 
 ## Run the System (1 minute)
 
+**Important**: Make sure your virtual environment is activated first!
 ```bash
-# Basic run - display only
+# If you see (venv) in your prompt, you're good to go
+# If not, activate it:
+source venv/bin/activate
+```
+
+Then run:
+```bash
+# Basic run with video file - display only (default: blur)
 python src/main.py --input data/test.mp4
+
+# Use webcam as input
+python src/main.py --webcam
+
+# Try different privacy methods
+python src/main.py --webcam --privacy-method pixelate    # Pixelated faces
+python src/main.py --webcam --privacy-method blackout    # Black boxes (maximum privacy)
+python src/main.py --webcam --privacy-method hybrid      # Pixelate + blur (most secure)
 
 # Save output video
 python src/main.py --input data/test.mp4 --output output/result.mp4
@@ -67,14 +96,30 @@ python src/main.py --input data/test.mp4 --output output/result.mp4
 
 The video window will show:
 - **Green boxes**: Tracked persons with IDs
-- **Blurred faces**: Privacy masking applied
+- **Masked faces**: Privacy masking applied (method depends on your choice)
 - **Top-left overlay**: Real-time metrics
   - FPS: Frames per second
   - Persons Tracked: Current count
   - Faces Masked: Current count
   - Total IDs Assigned: Unique persons seen
 
+### Privacy Method Comparison
+
+| Method | Privacy Level | Speed | Visual Impact |
+|--------|--------------|-------|---------------|
+| **blur** (default) | High | Fast | Gaussian blur, faces unrecognizable |
+| **pixelate** | High | Fast | Minecraft-style pixelation |
+| **blackout** | Maximum | Fastest | Solid black boxes, complete obscurity |
+| **hybrid** | Maximum | Slower | Pixelate + heavy blur, most secure |
+
+**Recommendation**: Use `blackout` for maximum privacy compliance, or `hybrid` if you need absolute certainty that faces cannot be recovered.
+
 ## Troubleshooting
+
+**"command not found: python" or "command not found: pip"**
+- You need to activate the virtual environment: `source venv/bin/activate`
+- Look for `(venv)` at the start of your terminal prompt
+- If you haven't created the venv yet, run: `python3 -m venv venv`
 
 **"Could not open video"**
 - Check file path is correct

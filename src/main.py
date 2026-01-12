@@ -31,7 +31,9 @@ class PrivacyTrackingSystem:
                  detector_model: str = "yolov8n.pt",
                  confidence_threshold: float = 0.5,
                  blur_intensity: int = 51,
-                 max_disappeared: int = 30):
+                 max_disappeared: int = 30,
+                 privacy_method: str = 'blur',
+                 mask_path: str = None):
         """
         Initialize the complete system
 
@@ -40,14 +42,16 @@ class PrivacyTrackingSystem:
             confidence_threshold: Minimum detection confidence
             blur_intensity: Blur kernel size for face masking
             max_disappeared: Max frames to track disappeared objects
+            privacy_method: Privacy masking method ('blur', 'pixelate', 'blackout', 'hybrid', 'mask')
+            mask_path: Path to mask image file (PNG/SVG) for 'mask' privacy method
         """
         print("Initializing Privacy Tracking System...")
 
         print("  - Loading person detector...")
         self.detector = PersonDetector(detector_model, confidence_threshold)
 
-        print("  - Loading privacy masker...")
-        self.masker = PrivacyMasker(blur_intensity)
+        print(f"  - Loading privacy masker (method: {privacy_method})...")
+        self.masker = PrivacyMasker(blur_intensity, privacy_method=privacy_method, mask_path=mask_path)
 
         print("  - Initializing tracker...")
         self.tracker = PersonTracker(max_disappeared)
@@ -169,7 +173,7 @@ class PrivacyTrackingSystem:
             output_path: Path to save output video (optional)
             display: Whether to display video in window
         """
-        # Open video
+        # Open video (support both file paths and webcam)
         cap = cv2.VideoCapture(input_path)
         if not cap.isOpened():
             raise ValueError(f"Could not open video: {input_path}")
@@ -180,10 +184,15 @@ class PrivacyTrackingSystem:
         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
-        print(f"Processing video: {input_path}")
+        if input_path == 0:
+            print("Processing webcam input...")
+        else:
+            print(f"Processing video: {input_path}")
         print(f"  Resolution: {width}x{height}")
-        print(f"  FPS: {fps}")
-        print(f"  Total frames: {total_frames}")
+        if fps > 0:
+            print(f"  FPS: {fps}")
+        if total_frames > 0:
+            print(f"  Total frames: {total_frames}")
         print()
 
         # Setup video writer if output path specified
@@ -230,10 +239,16 @@ class PrivacyTrackingSystem:
                 # Progress update
                 frame_num += 1
                 if frame_num % 30 == 0:  # Update every 30 frames
-                    progress = (frame_num / total_frames) * 100
-                    print(f"Progress: {progress:.1f}% | FPS: {avg_fps:.1f} | "
-                          f"Tracked: {metrics['persons_tracked']} | "
-                          f"Masked: {metrics['faces_masked']}")
+                    if total_frames > 0:
+                        progress = (frame_num / total_frames) * 100
+                        print(f"Progress: {progress:.1f}% | FPS: {avg_fps:.1f} | "
+                              f"Tracked: {metrics['persons_tracked']} | "
+                              f"Masked: {metrics['faces_masked']}")
+                    else:
+                        # Webcam mode - no progress percentage
+                        print(f"Frame: {frame_num} | FPS: {avg_fps:.1f} | "
+                              f"Tracked: {metrics['persons_tracked']} | "
+                              f"Masked: {metrics['faces_masked']}")
 
         finally:
             # Cleanup
@@ -262,8 +277,20 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Process video with default settings
+  # Process video with default settings (blur)
   python main.py --input video.mp4
+
+  # Use webcam as input
+  python main.py --webcam
+
+  # Use different privacy methods
+  python main.py --webcam --privacy-method blackout
+  python main.py --input video.mp4 --privacy-method pixelate
+  python main.py --input video.mp4 --privacy-method hybrid
+
+  # Use fun mask overlay (kid-friendly)
+  python main.py --webcam --privacy-method mask --mask data/monkey-face.svg
+  python main.py --input video.mp4 --privacy-method mask --mask data/elephant-face.svg
 
   # Process and save output
   python main.py --input video.mp4 --output output.mp4
@@ -271,13 +298,15 @@ Examples:
   # Use larger YOLO model for better accuracy
   python main.py --input video.mp4 --model yolov8m.pt
 
-  # Adjust confidence threshold
-  python main.py --input video.mp4 --confidence 0.7
+  # Adjust confidence threshold and blur intensity
+  python main.py --input video.mp4 --confidence 0.7 --blur 99
         """
     )
 
-    parser.add_argument('--input', '-i', required=True,
+    parser.add_argument('--input', '-i', default=None,
                        help='Path to input video file')
+    parser.add_argument('--webcam', '-w', action='store_true',
+                       help='Use webcam as input source')
     parser.add_argument('--output', '-o', default=None,
                        help='Path to output video file (optional)')
     parser.add_argument('--model', '-m', default='yolov8n.pt',
@@ -287,26 +316,47 @@ Examples:
                        help='Detection confidence threshold (0-1)')
     parser.add_argument('--blur', '-b', type=int, default=51,
                        help='Blur intensity (odd number, higher=more blur)')
+    parser.add_argument('--privacy-method', '-p', default='blur',
+                       choices=['blur', 'pixelate', 'blackout', 'hybrid', 'mask'],
+                       help='Privacy masking method: blur (default), pixelate, blackout (solid black), hybrid (pixelate+blur), or mask (fun overlay)')
+    parser.add_argument('--mask', default=None,
+                       help='Path to mask image file (PNG/SVG) for mask privacy method')
     parser.add_argument('--no-display', action='store_true',
                        help='Disable video display window')
 
     args = parser.parse_args()
 
-    # Validate input file exists
-    if not Path(args.input).exists():
+    # Validate input source
+    if args.webcam and args.input:
+        print("Error: Cannot specify both --webcam and --input")
+        return
+    if not args.webcam and not args.input:
+        print("Error: Must specify either --webcam or --input")
+        return
+
+    # Validate input file exists (if not using webcam)
+    if not args.webcam and not Path(args.input).exists():
         print(f"Error: Input file not found: {args.input}")
+        return
+
+    # Validate mask privacy method
+    if args.privacy_method == 'mask' and not args.mask:
+        print("Error: --mask must be specified when using 'mask' privacy method")
         return
 
     # Initialize system
     system = PrivacyTrackingSystem(
         detector_model=args.model,
         confidence_threshold=args.confidence,
-        blur_intensity=args.blur
+        blur_intensity=args.blur,
+        privacy_method=args.privacy_method,
+        mask_path=args.mask
     )
 
     # Process video
+    input_source = 0 if args.webcam else args.input
     system.process_video(
-        input_path=args.input,
+        input_path=input_source,
         output_path=args.output,
         display=not args.no_display
     )
